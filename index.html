@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>US Short-Term Rental Compliance Map</title>
+<meta name="description" content="Interactive map of short-term rental (STR) regulations across all 50 US states and major cities. Find Airbnb and VRBO rules, license requirements, night caps, and tax rates by location."/>
+<meta property="og:title" content="US Short-Term Rental Compliance Map"/>
+<meta property="og:description" content="Find STR regulations, license requirements, and tax rates for every US state and major city."/>
+<meta property="og:type" content="website"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;1,9..40,400&family=DM+Serif+Display&display=swap" rel="stylesheet"/>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f7f6f2;
+    --surface: #ffffff;
+    --border: rgba(0,0,0,0.1);
+    --border-mid: rgba(0,0,0,0.15);
+    --text: #1a1a18;
+    --text-secondary: #6b6b67;
+    --text-tertiary: #9b9b96;
+    --radius: 10px;
+    --banned: #E24B4A;
+    --strict: #EF9F27;
+    --moderate: #378ADD;
+    --permissive: #1D9E75;
+  }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: 'DM Sans', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    padding: 28px 40px 20px;
+    border-bottom: 0.5px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+  .header-left h1 {
+    font-family: 'DM Serif Display', Georgia, serif;
+    font-size: 26px;
+    font-weight: 400;
+    letter-spacing: -0.3px;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  .header-left p {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+  .header-right {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    text-align: right;
+    line-height: 1.6;
+  }
+
+  /* ── Filters ── */
+  #filter-bar {
+    padding: 14px 40px;
+    background: var(--surface);
+    border-bottom: 0.5px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #filter-bar span {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    margin-right: 4px;
+  }
+  .fb {
+    font-size: 12px;
+    padding: 5px 13px;
+    border-radius: 20px;
+    border: 0.5px solid var(--border-mid);
+    background: var(--bg);
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-family: 'DM Sans', sans-serif;
+    transition: all 0.15s;
+  }
+  .fb:hover { background: #eeeee9; }
+  .fb.on.fb-banned  { background: #FCEBEB; color: #A32D2D; border-color: var(--banned); }
+  .fb.on.fb-strict  { background: #FAEEDA; color: #854F0B; border-color: var(--strict); }
+  .fb.on.fb-moderate{ background: #E6F1FB; color: #185FA5; border-color: var(--moderate); }
+  .fb.on.fb-permissive { background: #E1F5EE; color: #0F6E56; border-color: var(--permissive); }
+
+  /* ── Main layout ── */
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  /* ── Map ── */
+  #map-side {
+    background: #eef0ec;
+    padding: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  #map-svg {
+    width: 100%;
+    max-width: 860px;
+    display: block;
+    filter: drop-shadow(0 1px 3px rgba(0,0,0,0.06));
+  }
+  .st {
+    stroke: #eef0ec;
+    stroke-width: 0.8;
+    cursor: pointer;
+    fill: #c8c9c3;
+    transition: opacity 0.15s, stroke-width 0.1s;
+  }
+  .st:hover { opacity: 0.78; stroke-width: 1.5; }
+  .st.sel { stroke: #1a1a18; stroke-width: 2.2; }
+  .c-banned    { fill: var(--banned); }
+  .c-strict    { fill: var(--strict); }
+  .c-moderate  { fill: var(--moderate); }
+  .c-permissive{ fill: var(--permissive); }
+
+  /* ── Info panel ── */
+  #info-side {
+    background: var(--surface);
+    border-left: 0.5px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #ihead {
+    padding: 20px 22px 16px;
+    border-bottom: 0.5px solid var(--border);
+    flex-shrink: 0;
+  }
+  #ihead h2 {
+    font-family: 'DM Serif Display', Georgia, serif;
+    font-size: 18px;
+    font-weight: 400;
+    color: var(--text);
+    margin-bottom: 2px;
+  }
+  #ihead p { font-size: 12px; color: var(--text-secondary); }
+  #ibody {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 22px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  #empty {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.8;
+    padding-top: 4px;
+  }
+  #empty strong { color: var(--text); font-weight: 500; }
+  #result { display: none; }
+
+  #sname {
+    font-family: 'DM Serif Display', Georgia, serif;
+    font-size: 22px;
+    font-weight: 400;
+    color: var(--text);
+    margin-bottom: 6px;
+    letter-spacing: -0.2px;
+  }
+  .sbadge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 10px;
+    border-radius: 20px;
+    margin-bottom: 12px;
+  }
+  .b-banned    { background: #FCEBEB; color: #A32D2D; }
+  .b-strict    { background: #FAEEDA; color: #854F0B; }
+  .b-moderate  { background: #E6F1FB; color: #185FA5; }
+  .b-permissive{ background: #E1F5EE; color: #0F6E56; }
+
+  .snote {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.7;
+    margin-bottom: 14px;
+    padding-bottom: 14px;
+    border-bottom: 0.5px solid var(--border);
+  }
+  .stax { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 0.5px solid var(--border); }
+  .il { font-size: 10px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); margin-bottom: 2px; }
+  .iv { font-size: 13px; color: var(--text); line-height: 1.5; }
+
+  .cities-label {
+    font-size: 10px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+  }
+  .city-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    align-items: start;
+    padding: 10px 0;
+    border-bottom: 0.5px solid var(--border);
+  }
+  .city-row:last-child { border-bottom: none; }
+  .city-name { font-size: 13px; font-weight: 500; color: var(--text); margin-bottom: 2px; }
+  .city-detail { font-size: 11px; color: var(--text-secondary); line-height: 1.55; }
+  .city-detail b { color: var(--text); font-weight: 500; }
+  .city-badge {
+    font-size: 10px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 20px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* ── Legend ── */
+  #legend {
+    padding: 14px 22px;
+    border-top: 0.5px solid var(--border);
+    flex-shrink: 0;
+    background: #fafaf8;
+  }
+  .legend-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+  .li { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-secondary); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ── Footer ── */
+  footer {
+    padding: 12px 40px;
+    border-top: 0.5px solid var(--border);
+    background: var(--surface);
+    font-size: 11px;
+    color: var(--text-tertiary);
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  /* ── Responsive ── */
+  @media (max-width: 800px) {
+    header { padding: 20px 20px 16px; }
+    #filter-bar { padding: 10px 20px; }
+    main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    #map-side { padding: 16px; min-height: 300px; }
+    #info-side { border-left: none; border-top: 0.5px solid var(--border); max-height: 60vh; }
+    footer { padding: 10px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <h1>US Short-Term Rental Compliance Map</h1>
+    <p>Click any state to see statewide rules and a city-by-city breakdown of local STR regulations.</p>
+  </div>
+  <div class="header-right">
+    Data current as of 2024–2025<br/>
+    Not legal advice — verify local rules before listing
+  </div>
+</header>
+
+<div id="filter-bar">
+  <span>Filter:</span>
+  <button class="fb fb-banned on"     onclick="tog('banned',this)">Heavily restricted</button>
+  <button class="fb fb-strict on"     onclick="tog('strict',this)">Strict</button>
+  <button class="fb fb-moderate on"   onclick="tog('moderate',this)">Moderate</button>
+  <button class="fb fb-permissive on" onclick="tog('permissive',this)">STR-friendly</button>
+</div>
+
+<main>
+  <div id="map-side">
+    <svg id="map-svg" viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg">
+      <path id="WA" class="st c-strict"    d="M90 90L215 90L215 155L90 155Z"/>
+      <path id="OR" class="st c-strict"    d="M90 155L215 155L215 265L90 250Z"/>
+      <path id="CA" class="st c-strict"    d="M90 265L170 265L185 360L155 430L90 395Z"/>
+      <path id="ID" class="st c-permissive"d="M215 90L265 90L270 160L255 230L215 230L215 155Z"/>
+      <path id="NV" class="st c-strict"    d="M170 265L215 265L215 385L162 430L155 390L155 290Z"/>
+      <path id="AZ" class="st c-permissive"d="M215 315L320 315L320 435L215 435Z"/>
+      <path id="MT" class="st c-permissive"d="M215 90L440 90L440 200L265 200L265 155L215 155Z"/>
+      <path id="WY" class="st c-permissive"d="M265 200L440 200L440 285L265 285Z"/>
+      <path id="UT" class="st c-moderate"  d="M215 315L265 315L265 285L320 285L320 385L215 385Z"/>
+      <path id="CO" class="st c-moderate"  d="M320 270L478 270L478 360L320 360Z"/>
+      <path id="NM" class="st c-moderate"  d="M290 360L420 360L420 460L290 460Z"/>
+      <path id="ND" class="st c-permissive"d="M380 90L510 90L510 160L380 160Z"/>
+      <path id="SD" class="st c-permissive"d="M380 160L510 160L510 235L380 235Z"/>
+      <path id="NE" class="st c-permissive"d="M380 235L515 235L515 300L380 300Z"/>
+      <path id="KS" class="st c-permissive"d="M380 300L515 300L515 365L380 365Z"/>
+      <path id="OK" class="st c-permissive"d="M370 365L558 365L558 422L370 422Z"/>
+      <path id="TX" class="st c-permissive"d="M340 422L560 422L572 505L500 568L408 568L340 500Z"/>
+      <path id="MN" class="st c-moderate"  d="M480 90L580 90L580 230L510 230L510 160L480 160Z"/>
+      <path id="IA" class="st c-permissive"d="M510 225L597 225L597 295L510 295Z"/>
+      <path id="MO" class="st c-moderate"  d="M510 295L628 295L628 378L575 378L510 378Z"/>
+      <path id="AR" class="st c-permissive"d="M518 378L638 378L638 438L518 438Z"/>
+      <path id="LA" class="st c-moderate"  d="M518 438L608 438L622 492L572 507L530 478Z"/>
+      <path id="WI" class="st c-moderate"  d="M555 135L648 135L652 230L580 230L580 165L555 165Z"/>
+      <path id="MI" class="st c-moderate"  d="M648 155L722 155L724 247L660 250L655 222Z"/>
+      <path id="IL" class="st c-strict"    d="M580 230L628 230L628 358L582 358L580 295Z"/>
+      <path id="IN" class="st c-moderate"  d="M628 230L668 230L668 342L628 342Z"/>
+      <path id="OH" class="st c-moderate"  d="M668 215L738 215L738 312L668 312Z"/>
+      <path id="KY" class="st c-permissive"d="M622 342L764 342L764 387L622 387Z"/>
+      <path id="TN" class="st c-moderate"  d="M608 387L764 387L764 428L608 428Z"/>
+      <path id="MS" class="st c-permissive"d="M588 428L638 428L642 497L592 492Z"/>
+      <path id="AL" class="st c-permissive"d="M638 428L682 428L687 497L647 502L640 477Z"/>
+      <path id="GA" class="st c-permissive"d="M682 392L728 392L732 487L682 492L677 457Z"/>
+      <path id="FL" class="st c-permissive"d="M652 492L712 487L762 522L760 572L700 577L660 550Z"/>
+      <path id="SC" class="st c-permissive"d="M728 377L772 377L777 422L728 437L722 417Z"/>
+      <path id="NC" class="st c-moderate"  d="M720 342L847 342L847 382L720 377Z"/>
+      <path id="VA" class="st c-moderate"  d="M728 297L832 297L832 344L728 342Z"/>
+      <path id="WV" class="st c-moderate"  d="M728 262L782 262L782 302L728 302Z"/>
+      <path id="PA" class="st c-moderate"  d="M732 202L824 202L824 260L732 260Z"/>
+      <path id="NY" class="st c-banned"    d="M732 140L847 140L847 207L820 212L732 207Z"/>
+      <path id="MD" class="st c-moderate"  d="M795 260L834 260L834 282L795 282Z"/>
+      <path id="DE" class="st c-moderate"  d="M820 260L837 260L837 287L820 287Z"/>
+      <path id="NJ" class="st c-moderate"  d="M824 207L847 207L847 260L824 260Z"/>
+      <path id="CT" class="st c-moderate"  d="M842 180L867 180L867 207L842 207Z"/>
+      <path id="RI" class="st c-moderate"  d="M867 187L880 187L880 210L867 210Z"/>
+      <path id="MA" class="st c-strict"    d="M840 157L897 157L897 184L840 184Z"/>
+      <path id="VT" class="st c-moderate"  d="M840 122L860 122L860 160L840 160Z"/>
+      <path id="NH" class="st c-moderate"  d="M860 112L880 112L880 167L860 167Z"/>
+      <path id="ME" class="st c-moderate"  d="M880 90L932 90L932 167L880 167Z"/>
+      <path id="AK" class="st c-permissive"d="M90 492L188 492L207 542L167 570L102 564L80 532Z"/>
+      <path id="HI" class="st c-moderate"  d="M222 532L322 532L322 572L222 572Z"/>
+      <circle id="DC" class="st c-strict"  cx="812" cy="270" r="6"/>
+      <g style="font-size:8px;fill:#fff;text-anchor:middle;pointer-events:none;font-weight:500;font-family:'DM Sans',sans-serif;">
+        <text x="152" y="126">WA</text><text x="152" y="214">OR</text><text x="118" y="348">CA</text>
+        <text x="240" y="162">ID</text><text x="328" y="150">MT</text><text x="353" y="247">WY</text>
+        <text x="186" y="340">NV</text><text x="268" y="338">UT</text><text x="400" y="320">CO</text>
+        <text x="268" y="382">AZ</text><text x="355" y="415">NM</text>
+        <text x="445" y="128">ND</text><text x="445" y="200">SD</text><text x="449" y="271">NE</text>
+        <text x="449" y="336">KS</text><text x="464" y="397">OK</text><text x="455" y="494">TX</text>
+        <text x="535" y="168">MN</text><text x="554" y="263">IA</text><text x="570" y="339">MO</text>
+        <text x="578" y="411">AR</text><text x="562" y="470">LA</text>
+        <text x="608" y="190">WI</text><text x="684" y="203">MI</text><text x="605" y="297">IL</text>
+        <text x="648" y="290">IN</text><text x="703" y="267">OH</text><text x="693" y="367">KY</text>
+        <text x="686" y="410">TN</text><text x="612" y="464">MS</text><text x="659" y="464">AL</text>
+        <text x="705" y="445">GA</text><text x="707" y="537">FL</text><text x="750" y="408">SC</text>
+        <text x="784" y="364">NC</text><text x="780" y="322">VA</text><text x="755" y="283">WV</text>
+        <text x="778" y="233">PA</text><text x="790" y="177">NY</text>
+        <text x="830" y="269" style="font-size:6px">MD</text>
+        <text x="829" y="278" style="font-size:6px">DE</text>
+        <text x="835" y="232">NJ</text><text x="852" y="196">CT</text><text x="873" y="200">RI</text>
+        <text x="868" y="172">MA</text><text x="850" y="143">VT</text><text x="870" y="141">NH</text>
+        <text x="906" y="131">ME</text><text x="142" y="532">AK</text><text x="272" y="555">HI</text>
+        <text x="812" y="274" style="font-size:5.5px">DC</text>
+      </g>
+      <!-- Inset labels -->
+      <text x="130" y="582" style="font-size:9px;fill:#888;font-family:'DM Sans',sans-serif;">Alaska</text>
+      <text x="240" y="582" style="font-size:9px;fill:#888;font-family:'DM Sans',sans-serif;">Hawaii</text>
+    </svg>
+  </div>
+
+  <div id="info-side">
+    <div id="ihead">
+      <h2>State Details</h2>
+      <p>Click any state on the map</p>
+    </div>
+    <div id="ibody">
+      <div id="empty">
+        <strong>Select a state</strong> to see its short-term rental regulations, including statewide rules, license requirements, tax rates, and a city-by-city breakdown of local ordinances.
+        <br/><br/>
+        Colors indicate the overall regulatory environment — from heavily restricted (red) to STR-friendly (green).
+      </div>
+      <div id="result"></div>
+    </div>
+    <div id="legend">
+      <div class="legend-grid">
+        <div class="li"><div class="dot" style="background:var(--banned)"></div>Heavily restricted</div>
+        <div class="li"><div class="dot" style="background:var(--strict)"></div>Strict regulation</div>
+        <div class="li"><div class="dot" style="background:var(--moderate)"></div>Moderate rules</div>
+        <div class="li"><div class="dot" style="background:var(--permissive)"></div>STR-friendly</div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <span>Data current as of 2024–2025. STR regulations change frequently — always verify with local authorities before listing.</span>
+  <span>Not legal advice.</span>
+</footer>
+
+<script>
+const NAMES={AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming",DC:"District of Columbia"};
+const LABELS={banned:"Heavily restricted",strict:"Strict regulation",moderate:"Moderate rules",permissive:"STR-friendly"};
+const COLORS={banned:"#E24B4A",strict:"#EF9F27",moderate:"#378ADD",permissive:"#1D9E75"};
+
+const D={
+AL:{s:"permissive",tax:"4% state lodging tax + local",note:"Alabama is generally STR-friendly with no statewide license requirement. Local municipalities may add their own rules.",cities:[
+  {name:"Gulf Shores",s:"moderate",lic:"City business license + STR registration",nights:"No cap",note:"Registration and safety inspections required. Very active beach vacation market."},
+  {name:"Orange Beach",s:"moderate",lic:"City permit required",nights:"No cap",note:"Permit and inspection required. Popular vacation rental market."},
+  {name:"Birmingham",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal STR-specific regulation."},
+  {name:"Huntsville",s:"permissive",lic:"No STR-specific license",nights:"No cap",note:"No significant local STR rules."}
+]},
+AK:{s:"permissive",tax:"Local taxes only — no state sales tax",note:"No statewide STR framework. Rules depend entirely on local borough or city ordinances, which range from minimal to moderate.",cities:[
+  {name:"Anchorage",s:"moderate",lic:"Municipal registration required",nights:"No cap",note:"Must register with the municipality. Zoning rules apply."},
+  {name:"Juneau",s:"moderate",lic:"Local business license",nights:"No cap",note:"Business license required. Some residential zone restrictions."},
+  {name:"Fairbanks",s:"permissive",lic:"No STR-specific rules",nights:"No cap",note:"Minimal local regulation."},
+  {name:"Kenai Peninsula",s:"permissive",lic:"Borough permit may apply",nights:"No cap",note:"Rules vary by community within the borough."}
+]},
+AZ:{s:"permissive",tax:"5.5% TPT + local transaction privilege tax",note:"State law preempts cities from banning STRs outright. Hosts need a state TPT license. Cities may require local permits and safety checks but cannot prohibit STRs.",cities:[
+  {name:"Phoenix",s:"moderate",lic:"State TPT license + city privilege tax license",nights:"No cap",note:"No night cap, but must collect and remit city tax. HOAs may impose additional restrictions."},
+  {name:"Scottsdale",s:"moderate",lic:"State TPT + city license",nights:"No cap",note:"Very active STR market. City requires local tax license."},
+  {name:"Sedona",s:"moderate",lic:"State TPT + city STR registration",nights:"No cap",note:"Registration required due to housing pressure. City has introduced STR-specific rules."},
+  {name:"Tucson",s:"moderate",lic:"State TPT + city license",nights:"No cap",note:"City requires business license. Rental inspection program in place."},
+  {name:"Flagstaff",s:"strict",lic:"STR permit required",nights:"No cap",note:"Flagstaff has tightened rules due to housing shortage. Permit required; caps apply in some zones."},
+  {name:"Tempe",s:"moderate",lic:"State TPT + city license",nights:"No cap",note:"Standard licensing requirements. No night cap."}
+]},
+AR:{s:"permissive",tax:"6.5% state sales tax + local",note:"Arkansas has no statewide STR framework and is broadly permissive.",cities:[
+  {name:"Eureka Springs",s:"moderate",lic:"City business license + inspection",nights:"No cap",note:"License and inspection required. Popular tourist destination."},
+  {name:"Fayetteville",s:"moderate",lic:"City STR permit required",nights:"No cap",note:"Permit required. Some zoning restrictions near U of A."},
+  {name:"Little Rock",s:"permissive",lic:"General business license",nights:"No cap",note:"No significant STR-specific regulation."},
+  {name:"Hot Springs",s:"moderate",lic:"City business license",nights:"No cap",note:"Business license required. Historic spa and tourist town."}
+]},
+CA:{s:"strict",tax:"Transient Occupancy Tax 10–15% depending on city",note:"No single statewide rule — each city governs STRs independently. Major cities are highly restrictive, requiring primary residence and imposing annual night caps.",cities:[
+  {name:"Los Angeles",s:"strict",lic:"Home-Sharing permit required",nights:"120 days/year non-hosted cap",note:"Must be primary residence. Non-hosted rentals capped at 120 nights/year. Extensive permit process."},
+  {name:"San Francisco",s:"strict",lic:"STR registration required",nights:"90 days/year non-hosted",note:"Must be primary residence. Capped at 90 unhosted nights/year. City registration required."},
+  {name:"Santa Monica",s:"banned",lic:"Hosted home-sharing only",nights:"Hosted stays only",note:"Effectively bans non-hosted STRs. Only hosted home-sharing (host present) is allowed."},
+  {name:"San Diego",s:"moderate",lic:"STR license required",nights:"Tier system: 1 license per person",note:"Tiered license system. Primary residence hosts get more flexibility; non-primary capped at 1 license per person citywide."},
+  {name:"Palm Springs",s:"moderate",lic:"STR permit required",nights:"No cap but permit quota",note:"Permit required. City has a cap on total STR permits and enforces quiet hours."},
+  {name:"Anaheim",s:"banned",lic:"STRs banned in residential zones",nights:"Banned",note:"Anaheim prohibits STRs in residential zones entirely."},
+  {name:"Big Bear Lake",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit and inspection required. Active mountain vacation market."},
+  {name:"Lake Tahoe (South)",s:"strict",lic:"STR permit required",nights:"Permit quota system",note:"Strict permit caps and environmental regulations. Waiting lists for permits are common."}
+]},
+CO:{s:"moderate",tax:"2.9% state sales tax + local lodging tax",note:"No statewide STR law. Denver requires owner-occupancy. Mountain resort towns like Aspen and Vail have strict permit quotas due to housing pressure.",cities:[
+  {name:"Denver",s:"strict",lic:"STR license required",nights:"No night cap",note:"Must be primary or secondary residence you own. License required. Limit of one STR license per owner."},
+  {name:"Aspen",s:"strict",lic:"STR permit required",nights:"Permit quota system",note:"Very limited permits available. Waitlists common. Strict enforcement due to housing crisis."},
+  {name:"Vail",s:"strict",lic:"STR license required",nights:"Capped by zone",note:"Different rules by zone. Core resort areas more permissive; residential zones tightly capped."},
+  {name:"Boulder",s:"strict",lic:"STR license required",nights:"120 days/year non-hosted",note:"Primary residence required. Non-hosted rentals capped at 120 nights/year."},
+  {name:"Breckenridge",s:"moderate",lic:"STR license required",nights:"No cap",note:"License required with inspection. Active mountain vacation market."},
+  {name:"Colorado Springs",s:"moderate",lic:"STR license required",nights:"No cap",note:"City requires license. No night cap."},
+  {name:"Steamboat Springs",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Growing resort market."}
+]},
+CT:{s:"moderate",tax:"15% hotel tax on STR income",note:"State registration required since 2022. Local zoning rules still apply and some towns restrict STRs in residential zones.",cities:[
+  {name:"New Haven",s:"moderate",lic:"State registration + city rules",nights:"No cap",note:"State registration required. City zoning may restrict in some areas."},
+  {name:"Hartford",s:"moderate",lic:"State registration required",nights:"No cap",note:"State registration applies. Limited local STR-specific rules."},
+  {name:"Mystic / Stonington",s:"moderate",lic:"State registration + local",nights:"No cap",note:"Popular tourist area. Some local permit requirements."},
+  {name:"Greenwich",s:"moderate",lic:"State registration + zoning review",nights:"No cap",note:"High-value market. Zoning review may apply in certain districts."}
+]},
+DE:{s:"moderate",tax:"8% lodging tax",note:"Delaware's beach resort towns are popular STR markets with seasonal permitting systems. No statewide framework.",cities:[
+  {name:"Rehoboth Beach",s:"strict",lic:"Rental license required",nights:"No cap",note:"License and annual inspection required. Strict noise and parking rules. Very active market."},
+  {name:"Dewey Beach",s:"moderate",lic:"Local permit required",nights:"No cap",note:"Seasonal permit system in place."},
+  {name:"Bethany Beach",s:"moderate",lic:"Town permit required",nights:"No cap",note:"Permit required. Town has rental regulations."},
+  {name:"Wilmington",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal STR-specific regulation in the city."}
+]},
+FL:{s:"permissive",tax:"6% state sales tax + county discretionary surtax",note:"Florida requires a state DBPR license but is broadly STR-friendly. The state limits local governments' ability to ban STRs, though individual cities vary significantly.",cities:[
+  {name:"Miami Beach",s:"strict",lic:"City BTR + state DBPR license",nights:"No cap but strict zoning",note:"STRs restricted to certain zoning districts. Code enforcement is aggressive. Fines are substantial."},
+  {name:"Orlando",s:"moderate",lic:"State DBPR + city BTR license",nights:"No cap",note:"License required. Many STRs near Disney. HOA rules often more restrictive than the city."},
+  {name:"Key West",s:"strict",lic:"Transient rental license required",nights:"Capped by license quota",note:"City has a cap on total transient rental licenses. Waitlists are long. Strict enforcement."},
+  {name:"Tampa",s:"moderate",lic:"State DBPR + local BTR",nights:"No cap",note:"License required. No night cap. Growing STR market."},
+  {name:"Destin / Fort Walton",s:"permissive",lic:"State DBPR license",nights:"No cap",note:"Major vacation rental market. Local rules are light; state license sufficient for most areas."},
+  {name:"30A / Santa Rosa Beach",s:"moderate",lic:"State DBPR + Walton County registration",nights:"No cap",note:"County registration required. Very active luxury vacation rental market."},
+  {name:"Naples",s:"moderate",lic:"State DBPR + Collier County",nights:"No cap",note:"County registration. HOA restrictions are very common in this upscale market."}
+]},
+GA:{s:"permissive",tax:"Up to 8% local hotel/motel tax",note:"Georgia has no statewide STR law. Most of the state is permissive.",cities:[
+  {name:"Atlanta",s:"moderate",lic:"STR license required",nights:"No cap",note:"City requires an STR license. Must be primary residence in owner-occupied zoning districts."},
+  {name:"Savannah",s:"moderate",lic:"Vacation rental permit required",nights:"No cap",note:"Permit required, especially in the historic district. Strict rules on signage and noise."},
+  {name:"Tybee Island",s:"moderate",lic:"City business license + vacation rental permit",nights:"No cap",note:"Popular beach destination with active permit system. Safety inspections required."},
+  {name:"Blue Ridge",s:"permissive",lic:"County business license",nights:"No cap",note:"Very active mountain cabin rental market with minimal regulation."}
+]},
+HI:{s:"moderate",tax:"10.25% TAT + 4% GET",note:"STRs are legal and common in resort-designated areas across all islands. All hosts must register for state taxes. County rules vary significantly by island.",cities:[
+  {name:"Honolulu (Oahu)",s:"strict",lic:"Nonconforming Use Certificate (NUC) required",nights:"Min 30-night stay in residential zones",note:"Oahu limits STRs primarily to resort-zoned areas or properties with a grandfathered NUC. New STRs in residential zones are effectively prohibited. Enforcement has increased significantly."},
+  {name:"Maui County",s:"moderate",lic:"Short-term rental home permit required",nights:"No cap in permitted areas",note:"County permit required. STRs allowed in certain zones. Limited number of STR permits available."},
+  {name:"Kauai County",s:"moderate",lic:"TVR (Transient Vacation Rental) permit required",nights:"No cap in permitted zones",note:"TVR permit required. Allowed in resort and some agricultural zones. Kauai has been tightening enforcement."},
+  {name:"Big Island (Hawaii County)",s:"moderate",lic:"STR registration required",nights:"No cap",note:"County registration required. Allowed in most zones outside conservation land. More permissive than Oahu or Maui."},
+  {name:"Lanai / Molokai",s:"permissive",lic:"County rules apply",nights:"No cap",note:"Very small markets with limited regulation. County rules apply but enforcement is light."}
+]},
+ID:{s:"permissive",tax:"6% state sales tax + local",note:"Idaho state law restricts local governments from imposing unreasonable burdens on STRs. The state is broadly permissive.",cities:[
+  {name:"Boise",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Fast-growing market with emerging regulations."},
+  {name:"Sun Valley / Ketchum",s:"moderate",lic:"City STR permit required",nights:"No cap",note:"Permit required. High-end ski resort market."},
+  {name:"Coeur d'Alene",s:"moderate",lic:"City registration required",nights:"No cap",note:"Registration required. Popular lake vacation market."},
+  {name:"McCall",s:"moderate",lic:"City STR permit required",nights:"No cap",note:"Permit required. Growing mountain and lake vacation market."}
+]},
+IL:{s:"strict",tax:"4.5% Chicago Shared Housing surcharge + state tax",note:"Illinois STR regulation is driven by Chicago's strict ordinance. The rest of the state has lighter local rules.",cities:[
+  {name:"Chicago",s:"strict",lic:"Shared Housing license required",nights:"90 days/year non-hosted cap",note:"Must be primary residence. Non-hosted rentals capped at 90 nights/year. Buildings over 4 units need additional approval."},
+  {name:"Evanston",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required with annual renewal. Smoke and CO detector requirements."},
+  {name:"Springfield",s:"permissive",lic:"General business license",nights:"No cap",note:"No significant STR-specific local rules."},
+  {name:"Galena",s:"moderate",lic:"City business license",nights:"No cap",note:"Popular tourist destination. Business license required."}
+]},
+IN:{s:"moderate",tax:"7% state sales tax + innkeeper's tax",note:"Indiana has no statewide STR law. Indianapolis requires registration.",cities:[
+  {name:"Indianapolis",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Inspections for compliance. No night cap."},
+  {name:"Bloomington",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Some neighborhood restrictions near IU campus."},
+  {name:"Fort Wayne",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal STR regulation."},
+  {name:"South Bend",s:"permissive",lic:"No STR-specific rules",nights:"No cap",note:"No significant local STR ordinance."}
+]},
+IA:{s:"permissive",tax:"5% state sales tax + local hotel/motel tax",note:"Iowa has no statewide STR framework and is generally permissive.",cities:[
+  {name:"Des Moines",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Growing urban market."},
+  {name:"Iowa City",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. University town near UI."},
+  {name:"Dubuque",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal STR-specific regulation."}
+]},
+KS:{s:"permissive",tax:"6.5% state sales tax",note:"Kansas is broadly STR-friendly with minimal regulation at the state level.",cities:[
+  {name:"Kansas City (KS)",s:"moderate",lic:"City registration required",nights:"No cap",note:"Registration required. Follows similar framework to KC Missouri side."},
+  {name:"Lawrence",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. University town near KU."},
+  {name:"Wichita",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal STR regulation."}
+]},
+KY:{s:"permissive",tax:"6% transient room tax",note:"Kentucky has no statewide STR law and is generally permissive.",cities:[
+  {name:"Louisville",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Zoning restrictions apply in some residential neighborhoods."},
+  {name:"Lexington",s:"moderate",lic:"Home Occupation Permit required",nights:"No cap",note:"Permit required. Rules vary by zoning district."},
+  {name:"Bowling Green",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal STR regulation."},
+  {name:"Lake Cumberland",s:"permissive",lic:"County rules vary",nights:"No cap",note:"Active vacation rental market. Minimal county regulation."}
+]},
+LA:{s:"moderate",tax:"4.45% state sales tax + local",note:"New Orleans has some of the most restrictive STR rules in the South. The rest of Louisiana is more permissive under local parish authority.",cities:[
+  {name:"New Orleans",s:"banned",lic:"STR permit required — residential permits banned",nights:"Hosted only in residential zones",note:"New Orleans essentially bans non-hosted STRs in residential neighborhoods. Commercial corridor STRs allowed with permit. Permit numbers are tightly capped."},
+  {name:"Baton Rouge",s:"moderate",lic:"City-parish permit required",nights:"No cap",note:"Permit required. Zoning rules apply."},
+  {name:"Lafayette",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal STR regulation."},
+  {name:"Shreveport",s:"permissive",lic:"General business license",nights:"No cap",note:"No significant STR ordinance."}
+]},
+ME:{s:"moderate",tax:"9% state lodging tax",note:"Maine enacted statewide STR registration in 2021. Popular coastal destinations have added local restrictions due to housing affordability concerns.",cities:[
+  {name:"Portland",s:"strict",lic:"STR license required",nights:"Owner-occupied only in residential zones",note:"License required. Must be owner-occupied in residential zones. Strict enforcement with limited non-owner-occupied permits."},
+  {name:"Bar Harbor",s:"moderate",lic:"Town registration required",nights:"No cap",note:"Registration required. Extremely popular near Acadia NP."},
+  {name:"Kennebunkport",s:"moderate",lic:"Town permit required",nights:"No cap",note:"Permit required. High-end coastal market."},
+  {name:"Ogunquit",s:"moderate",lic:"Town registration required",nights:"No cap",note:"Registration required. Popular beach town."}
+]},
+MD:{s:"moderate",tax:"6% state hotel rental tax",note:"Maryland has no statewide STR law. Rules vary significantly by county and city.",cities:[
+  {name:"Baltimore",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Inspection needed. Growing urban market."},
+  {name:"Ocean City",s:"moderate",lic:"Rental license required",nights:"No cap",note:"License and safety inspections mandatory. Very active beach vacation market."},
+  {name:"Annapolis",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Popular sailing and historic tourism destination."},
+  {name:"Montgomery County",s:"moderate",lic:"County registration required",nights:"No cap",note:"County registration required for all STRs."}
+]},
+MA:{s:"strict",tax:"5.7% state excise + local option up to 6%",note:"Massachusetts requires statewide registration and allows cities to add local requirements. Liability insurance required for all hosts.",cities:[
+  {name:"Boston",s:"strict",lic:"STR license required",nights:"Owner-occupied only effectively",note:"Effectively requires primary residence. Owners can rent their primary home or one additional unit. Investment property STRs are banned."},
+  {name:"Cambridge",s:"strict",lic:"STR registration required",nights:"Owner-occupied only",note:"Owner-occupancy required. Rental of unoccupied investment units prohibited."},
+  {name:"Provincetown",s:"moderate",lic:"State registration + local",nights:"No cap",note:"Active STR market. State registration required plus local rules."},
+  {name:"Nantucket",s:"strict",lic:"Town permit required",nights:"Seasonal limits in some zones",note:"High-demand island market with strict permit and zoning rules."},
+  {name:"Martha's Vineyard",s:"moderate",lic:"Town permits vary by town",nights:"Varies by town",note:"Each of the six island towns has its own rules ranging from moderate to strict."}
+]},
+MI:{s:"moderate",tax:"6% state use tax + local",note:"Michigan has debated statewide STR preemption. Local governments currently set their own rules.",cities:[
+  {name:"Traverse City",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required with inspection. Active vacation market."},
+  {name:"Detroit",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Growing urban STR market."},
+  {name:"Ann Arbor",s:"moderate",lic:"STR license required",nights:"No cap",note:"License required. Some neighborhood restrictions."},
+  {name:"Mackinac Island",s:"moderate",lic:"Local permit required",nights:"No cap",note:"Unique car-free island. STR permit required."},
+  {name:"Petoskey / Harbor Springs",s:"moderate",lic:"Local permit varies",nights:"No cap",note:"Growing northern Michigan resort market with emerging local rules."}
+]},
+MN:{s:"moderate",tax:"6.875% state sales tax + local lodging tax",note:"Minnesota has no statewide STR law. Minneapolis requires a license. Lake cabin communities operate under county-level rules that vary widely.",cities:[
+  {name:"Minneapolis",s:"strict",lic:"STR license required",nights:"No cap",note:"License required. Must be primary residence. Only one STR license per owner. Inspections required."},
+  {name:"St. Paul",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration and inspection required. No night cap."},
+  {name:"Duluth",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Growing Lake Superior tourism market."},
+  {name:"Brainerd Lakes",s:"permissive",lic:"Township rules vary",nights:"No cap",note:"Very active cabin and lake home rental market. Most townships have minimal rules."}
+]},
+MS:{s:"permissive",tax:"7% state sales tax",note:"Mississippi is broadly STR-friendly with minimal statewide regulation.",cities:[
+  {name:"Biloxi",s:"moderate",lic:"City business license",nights:"No cap",note:"Business license required. Casino-adjacent beach market."},
+  {name:"Ocean Springs",s:"moderate",lic:"City permit required",nights:"No cap",note:"Permit required. Artsy Gulf Coast community."},
+  {name:"Oxford",s:"permissive",lic:"General business license",nights:"No cap",note:"College town market near Ole Miss. Minimal regulation."},
+  {name:"Natchez",s:"permissive",lic:"General business license",nights:"No cap",note:"Historic tourism destination. Minimal local STR rules."}
+]},
+MO:{s:"moderate",tax:"4.225% state sales tax + local",note:"Missouri has no statewide STR framework. Kansas City and St. Louis have registration systems.",cities:[
+  {name:"Kansas City",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Inspections for safety. No night cap."},
+  {name:"St. Louis",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit and inspection required. Some zoning restrictions."},
+  {name:"Branson",s:"moderate",lic:"City business license",nights:"No cap",note:"Major tourist destination. Business license and health inspection required."},
+  {name:"Lake of the Ozarks",s:"permissive",lic:"County rules vary",nights:"No cap",note:"Huge vacation rental market. County rules are minimal."}
+]},
+MT:{s:"permissive",tax:"4% state accommodations tax",note:"Montana is broadly permissive with a growing STR market near national parks.",cities:[
+  {name:"Whitefish",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required near Glacier NP. City has introduced regulations due to housing pressure."},
+  {name:"Bozeman",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Fast-growing market with increasing regulation."},
+  {name:"Missoula",s:"moderate",lic:"STR license required",nights:"No cap",note:"License required. Some zoning restrictions."},
+  {name:"West Yellowstone",s:"permissive",lic:"General business license",nights:"No cap",note:"Gateway town to Yellowstone. Minimal STR regulation."}
+]},
+NE:{s:"permissive",tax:"5.5% state sales tax",note:"Nebraska has no statewide STR framework and is generally permissive.",cities:[
+  {name:"Omaha",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Some zoning restrictions."},
+  {name:"Lincoln",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. University town market."},
+  {name:"Kearney",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal local regulation."}
+]},
+NV:{s:"strict",tax:"13.38% combined hotel tax in Clark County",note:"Las Vegas area requires primary residence and a license, making investment-property STRs very difficult. Reno and rural Nevada have lighter rules.",cities:[
+  {name:"Las Vegas (Clark County)",s:"strict",lic:"Short-term rental license required",nights:"Primary residence only",note:"License required. Must be primary residence. One STR per owner. Minimum 2-night stay. Prohibited within 2,500 ft of another licensed STR."},
+  {name:"Henderson",s:"strict",lic:"City STR license required",nights:"Primary residence only",note:"Same framework as Clark County. Primary residence required."},
+  {name:"North Las Vegas",s:"strict",lic:"City license required",nights:"Primary residence only",note:"Follows Clark County framework. Strict enforcement."},
+  {name:"Reno",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Reno is more permissive than Las Vegas. No primary residence requirement."},
+  {name:"Lake Tahoe (NV side)",s:"moderate",lic:"Washoe / Douglas County permit",nights:"No cap",note:"County permit required. Active mountain vacation market. Different rules than CA side."}
+]},
+NH:{s:"moderate",tax:"8.5% state rooms and meals tax",note:"New Hampshire has no statewide STR law. Popular ski and lake towns have introduced permit requirements.",cities:[
+  {name:"Conway / North Conway",s:"moderate",lic:"Town permit required",nights:"No cap",note:"Permit required. Major ski and White Mountains market."},
+  {name:"Laconia / Lake Winnipesaukee",s:"moderate",lic:"City/town registration required",nights:"No cap",note:"Registration required. Huge lake vacation rental market."},
+  {name:"Portsmouth",s:"moderate",lic:"City STR registration",nights:"No cap",note:"Registration required. Growing coastal tourism market."},
+  {name:"Concord",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal STR-specific regulation."}
+]},
+NJ:{s:"moderate",tax:"6.625% state sales tax + 5% state occupancy fee",note:"New Jersey requires municipal registration. Shore towns have seasonal permitting systems.",cities:[
+  {name:"Cape May",s:"moderate",lic:"City rental license required",nights:"No cap",note:"License and inspection required. Very popular historic shore town."},
+  {name:"Asbury Park",s:"moderate",lic:"City registration required",nights:"No cap",note:"Registration required. Active shore market."},
+  {name:"Atlantic City",s:"moderate",lic:"City registration required",nights:"No cap",note:"Registration required. Casino-adjacent market."},
+  {name:"Hoboken",s:"moderate",lic:"City STR registration required",nights:"No cap",note:"Registration required. Popular NYC-adjacent market."}
+]},
+NM:{s:"moderate",tax:"5.125% Gross Receipts Tax (GRT)",note:"New Mexico requires GRT registration. Santa Fe has significant local regulations including permit requirements and zoning restrictions.",cities:[
+  {name:"Santa Fe",s:"strict",lic:"STR license required",nights:"Owner-occupied or commercial zone only",note:"License required. Residential zone STRs must be owner-occupied. Cap on non-owner-occupied permits."},
+  {name:"Taos",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Popular art and ski destination."},
+  {name:"Albuquerque",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Zoning rules apply."},
+  {name:"Ruidoso",s:"permissive",lic:"General business license",nights:"No cap",note:"Active mountain vacation market. Minimal local regulation."}
+]},
+NY:{s:"banned",tax:"5.875% state + NYC taxes",note:"NYC Local Law 18 (effective Sept 2023) effectively bans most STRs by requiring hosts to be present and limiting guests to 2. Outside NYC, other cities have lighter regulations.",cities:[
+  {name:"New York City",s:"banned",lic:"STR registration required but practically impossible",nights:"Unhosted: 30+ night minimum only",note:"Local Law 18 requires host to be present and limits guests to 2. Effectively bans the vast majority of Airbnb-style rentals. Thousands of listings removed since enforcement began."},
+  {name:"Buffalo",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Growing STR market in revitalizing neighborhoods."},
+  {name:"Catskills region",s:"moderate",lic:"Town rules vary",nights:"No cap",note:"Very popular NYC-area retreat market. Each town sets its own rules; many have introduced registration."},
+  {name:"The Hamptons",s:"moderate",lic:"Village/town permit required",nights:"Seasonal rules apply",note:"High-value market. Local village and town permits required. Minimum stay requirements vary."},
+  {name:"Finger Lakes",s:"permissive",lic:"Town rules vary",nights:"No cap",note:"Growing wine country STR market. Most towns have minimal rules."}
+]},
+NC:{s:"moderate",tax:"6.75–7% occupancy tax depending on county",note:"North Carolina has no statewide STR law. Asheville requires registration. The Outer Banks is a massive vacation rental market.",cities:[
+  {name:"Asheville",s:"strict",lic:"STR permit required",nights:"Owner-occupied only in residential zones",note:"Permit required. Residential zone STRs must be owner-occupied. Very strict enforcement."},
+  {name:"Outer Banks",s:"moderate",lic:"Town business license",nights:"No cap",note:"Massive vacation rental market. Each OBX town has its own rules but most are permissive with basic licensing."},
+  {name:"Charlotte",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Zoning rules apply."},
+  {name:"Raleigh",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Inspection may be needed."},
+  {name:"Boone / Blowing Rock",s:"moderate",lic:"Local business license",nights:"No cap",note:"Mountain vacation market. Some local permit requirements."}
+]},
+ND:{s:"permissive",tax:"7% state sales tax",note:"North Dakota is broadly STR-friendly with minimal regulation at any level of government.",cities:[
+  {name:"Fargo",s:"permissive",lic:"General business license",nights:"No cap",note:"No significant STR-specific rules."},
+  {name:"Bismarck",s:"permissive",lic:"General business license",nights:"No cap",note:"Minimal local regulation."}
+]},
+OH:{s:"moderate",tax:"5.75% state sales tax + local",note:"Ohio has no statewide STR law. Major cities have introduced registration and permit systems.",cities:[
+  {name:"Columbus",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Inspections for safety compliance."},
+  {name:"Cleveland",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Some neighborhood restrictions."},
+  {name:"Cincinnati",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Zoning rules apply."},
+  {name:"Put-in-Bay / Lake Erie islands",s:"moderate",lic:"Local permit required",nights:"No cap",note:"Very active island vacation market. Local permit required."},
+  {name:"Hocking Hills",s:"permissive",lic:"County rules vary",nights:"No cap",note:"Growing cabin rental market. County regulation is minimal."}
+]},
+OK:{s:"permissive",tax:"4.5% state sales tax + local",note:"Oklahoma is broadly STR-friendly with no statewide framework.",cities:[
+  {name:"Oklahoma City",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Growing urban STR market."},
+  {name:"Tulsa",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Some zoning restrictions."},
+  {name:"Broken Bow / Beavers Bend",s:"permissive",lic:"County business license",nights:"No cap",note:"Massive cabin rental market in SE Oklahoma. Minimal county regulation."}
+]},
+OR:{s:"strict",tax:"1.8% state + local TLT up to 13.5%",note:"Oregon requires statewide registration and allows cities to add rules. Portland's regulations require primary residence. Coastal communities have permit requirements.",cities:[
+  {name:"Portland",s:"strict",lic:"STR permit required",nights:"Primary residence only",note:"Permit required. Must be primary residence. Capped non-hosted nights. Only one permit per household."},
+  {name:"Bend",s:"moderate",lic:"STR license required",nights:"No cap",note:"License required. Growing resort market with active regulation."},
+  {name:"Cannon Beach",s:"moderate",lic:"City STR permit required",nights:"No cap",note:"Permit required. Popular coastal destination with active enforcement."},
+  {name:"Ashland",s:"moderate",lic:"STR license required",nights:"No cap",note:"License required with inspection. Popular Shakespeare festival destination."},
+  {name:"Hood River",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Popular Columbia River Gorge destination."}
+]},
+PA:{s:"moderate",tax:"6% state sales tax + local",note:"Pennsylvania has no statewide STR law. Philadelphia requires a license. The Pocono region varies by township.",cities:[
+  {name:"Philadelphia",s:"strict",lic:"STR license + zoning approval required",nights:"Primary residence only in most zones",note:"License required. Must be primary residence in residential zones. Strict enforcement with substantial fines."},
+  {name:"Pittsburgh",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Some neighborhood restrictions."},
+  {name:"Pocono Mountains",s:"moderate",lic:"Township rules vary widely",nights:"No cap",note:"Major vacation rental market. Each township has its own rules; most require some form of permit or registration."},
+  {name:"Gettysburg",s:"moderate",lic:"Borough registration required",nights:"No cap",note:"Registration required in this historic tourism town."}
+]},
+RI:{s:"moderate",tax:"7% state hotel tax",note:"Rhode Island enacted statewide STR registration in 2020. Newport has added local requirements on top.",cities:[
+  {name:"Newport",s:"moderate",lic:"State registration + city permit",nights:"No cap",note:"City permit required on top of state registration. Major tourism destination with active enforcement."},
+  {name:"Providence",s:"moderate",lic:"State registration required",nights:"No cap",note:"State registration applies. Limited additional city-level rules."},
+  {name:"Block Island",s:"moderate",lic:"State registration + town rules",nights:"No cap",note:"Popular island destination. State registration plus town regulations apply."}
+]},
+SC:{s:"permissive",tax:"7% state accommodations tax",note:"South Carolina has a strong STR market. A state license is required when renting more than 15 days per year. Coastal HOAs often impose stricter rules than local government.",cities:[
+  {name:"Charleston",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Strict rules in historic districts. Owner-occupancy required in some zones."},
+  {name:"Myrtle Beach",s:"moderate",lic:"Business license + rental registration",nights:"No cap",note:"Registration required. Very active vacation rental market."},
+  {name:"Hilton Head",s:"moderate",lic:"Business license required",nights:"No cap",note:"Business license required. HOA restrictions are extremely common and often stricter than city rules."},
+  {name:"Folly Beach",s:"moderate",lic:"City STR permit required",nights:"No cap",note:"Permit required. Active coastal rental market."}
+]},
+SD:{s:"permissive",tax:"4.5% state sales tax",note:"South Dakota is broadly permissive with no statewide STR framework.",cities:[
+  {name:"Rapid City",s:"moderate",lic:"City business license",nights:"No cap",note:"Business license required. Gateway to Mount Rushmore and Badlands."},
+  {name:"Deadwood",s:"moderate",lic:"City business license",nights:"No cap",note:"Historic gambling town. Business license required."},
+  {name:"Spearfish",s:"permissive",lic:"General business license",nights:"No cap",note:"Black Hills market. Minimal regulation."}
+]},
+TN:{s:"moderate",tax:"7% state sales tax + local occupancy tax",note:"No statewide STR law. Nashville bans investment STRs in residential zones. Gatlinburg and Smoky Mountains are massive markets.",cities:[
+  {name:"Nashville",s:"strict",lic:"STR permit required",nights:"No cap",note:"Residential zone STRs must be owner-occupied — non-owner-occupied banned in residential areas. Commercial zone STRs allowed with permit."},
+  {name:"Gatlinburg",s:"moderate",lic:"City business license",nights:"No cap",note:"Massive vacation rental market. Business license required. City is generally pro-STR."},
+  {name:"Pigeon Forge",s:"moderate",lic:"City business license",nights:"No cap",note:"Huge cabin rental market near Dollywood. Permissive with basic licensing."},
+  {name:"Memphis",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Some neighborhood restrictions."},
+  {name:"Chattanooga",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Growing STR market."}
+]},
+TX:{s:"permissive",tax:"6% state hotel occupancy tax + local",note:"Texas generally preempts local governments from banning STRs outright. Most of the state is permissive. Hosts must collect and remit state hotel occupancy tax.",cities:[
+  {name:"Austin",s:"moderate",lic:"STR license required",nights:"No cap",note:"License required. Type 1 (owner-occupied) and Type 2 (non-owner-occupied) licenses available. City has debated further restrictions extensively."},
+  {name:"San Antonio",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required with inspection. Active market near the River Walk and missions."},
+  {name:"Houston",s:"moderate",lic:"General business license",nights:"No cap",note:"Business license required. No STR-specific cap. Generally permissive."},
+  {name:"Galveston",s:"moderate",lic:"Vacation rental license required",nights:"No cap",note:"License required. Very active beach vacation market."},
+  {name:"Fredericksburg",s:"moderate",lic:"City STR permit required",nights:"No cap",note:"Permit required in this booming wine country destination."},
+  {name:"South Padre Island",s:"permissive",lic:"General business license",nights:"No cap",note:"Active spring break and beach market. Minimal local STR-specific rules."}
+]},
+UT:{s:"moderate",tax:"4.85% state sales tax + local transient room tax",note:"Utah has no statewide STR law. Park City and Moab have introduced limited permit systems due to housing concerns.",cities:[
+  {name:"Park City",s:"strict",lic:"STR permit required",nights:"No cap",note:"Permit required. Nightly rental overlay zones allow STRs; outside those zones it is prohibited."},
+  {name:"Moab",s:"strict",lic:"STR license required",nights:"Capped by license quota",note:"City has placed limits on STR licenses due to housing shortage. Waitlist for new licenses."},
+  {name:"Salt Lake City",s:"moderate",lic:"STR business license required",nights:"No cap",note:"Business license required. Some zoning restrictions."},
+  {name:"St. George",s:"moderate",lic:"Business license required",nights:"No cap",note:"License required. Growing market near Zion NP."},
+  {name:"Springdale (Zion gateway)",s:"moderate",lic:"Town business license",nights:"No cap",note:"Very active vacation rental market. Basic licensing required."}
+]},
+VT:{s:"moderate",tax:"9% state rooms tax",note:"Vermont enacted statewide STR registration in 2022. Popular ski towns have added local regulations on top of state requirements.",cities:[
+  {name:"Stowe",s:"moderate",lic:"State registration + town permit",nights:"No cap",note:"Town permit required on top of state registration. Very active ski market."},
+  {name:"Burlington",s:"moderate",lic:"State registration + city registration",nights:"No cap",note:"City registration required. Some neighborhood restrictions."},
+  {name:"Killington",s:"moderate",lic:"State registration + town permit",nights:"No cap",note:"Major ski destination. Town permit required."}
+]},
+VA:{s:"moderate",tax:"5.3% state sales tax + local",note:"Virginia has no statewide STR law. Local governments set their own rules.",cities:[
+  {name:"Virginia Beach",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Safety inspection needed. Very active beach rental market."},
+  {name:"Richmond",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Some neighborhood restrictions."},
+  {name:"Arlington",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Proximity to DC drives demand."},
+  {name:"Charlottesville",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Some zoning restrictions near UVA."}
+]},
+WA:{s:"strict",tax:"6.5% state sales tax + local",note:"Washington State requires a business license. Seattle restricts STRs to a host's primary residence plus one additional unit. Other cities have varying rules.",cities:[
+  {name:"Seattle",s:"strict",lic:"STR operator license required",nights:"Primary + 1 additional unit only",note:"Operator license required. Can only STR your primary residence plus one other unit you own. Background check required. Strict enforcement."},
+  {name:"Spokane",s:"moderate",lic:"STR license required",nights:"No cap",note:"License required. Less restrictive than Seattle."},
+  {name:"Bellevue",s:"moderate",lic:"Business license required",nights:"No cap",note:"Business license required. Some zoning rules."},
+  {name:"Leavenworth",s:"moderate",lic:"City STR license required",nights:"No cap",note:"Popular Bavarian-themed tourist town. STR license required."},
+  {name:"Winthrop / Methow Valley",s:"permissive",lic:"County permit may apply",nights:"No cap",note:"Growing outdoor recreation vacation market. Limited county regulation."}
+]},
+WV:{s:"permissive",tax:"6% state sales tax",note:"West Virginia is broadly STR-friendly with no statewide framework. Growing markets around outdoor recreation areas.",cities:[
+  {name:"Snowshoe Mountain",s:"moderate",lic:"Resort registration required",nights:"No cap",note:"Resort area has its own STR registration system. Very active ski and mountain biking market."},
+  {name:"Harpers Ferry",s:"moderate",lic:"Town permit may be required",nights:"No cap",note:"Historic town near national park. Some local permit requirements."},
+  {name:"Morgantown",s:"permissive",lic:"General business license",nights:"No cap",note:"College town near WVU. Minimal STR regulation."}
+]},
+WI:{s:"moderate",tax:"5% state sales tax + local room tax",note:"Wisconsin law limits local governments from banning STRs outright. Rules vary by city and township.",cities:[
+  {name:"Madison",s:"moderate",lic:"STR registration required",nights:"No cap",note:"Registration required. Some neighborhood restrictions near UW campus."},
+  {name:"Milwaukee",s:"moderate",lic:"STR license required",nights:"No cap",note:"License required with inspection."},
+  {name:"Door County",s:"moderate",lic:"Township rules vary",nights:"No cap",note:"Very popular vacation market. Individual townships have varying permit requirements."},
+  {name:"Lake Geneva",s:"moderate",lic:"City STR permit required",nights:"No cap",note:"Permit required. Active resort town near Chicago."}
+]},
+WY:{s:"permissive",tax:"4% state sales tax",note:"Wyoming is broadly permissive. Jackson Hole is a premium STR market with some local permit requirements due to extreme housing costs.",cities:[
+  {name:"Jackson / Teton County",s:"moderate",lic:"STR permit required",nights:"No cap",note:"Permit required. Teton County has introduced regulations due to housing costs. Some zones have caps."},
+  {name:"Cody",s:"permissive",lic:"General business license",nights:"No cap",note:"Gateway to Yellowstone. Minimal local regulation."},
+  {name:"Cheyenne",s:"permissive",lic:"General business license",nights:"No cap",note:"No significant STR regulation."}
+]},
+DC:{s:"strict",tax:"14.95% hotel tax",note:"DC restricts STRs to primary residence only. Investment property STRs are banned. Among the highest hotel tax rates in the US.",cities:[
+  {name:"District-wide",s:"strict",lic:"STR registration required",nights:"Primary residence only",note:"No neighborhood exceptions — rules apply citywide. Must be primary residence. Owners may also rent one bedroom while present. Strict enforcement with substantial fines."}
+]}
+};
+
+const active=new Set(["banned","strict","moderate","permissive"]);
+let cur=null;
+
+function tog(type,btn){
+  if(active.has(type)){active.delete(type);btn.classList.remove('on');}
+  else{active.add(type);btn.classList.add('on');}
+  document.querySelectorAll('.st').forEach(el=>{
+    const d=D[el.id];
+    el.style.opacity=(!d||active.has(d.s))?'1':'0.12';
+  });
+}
+
+document.querySelectorAll('.st').forEach(el=>{
+  el.addEventListener('click',function(){
+    const id=this.id;
+    const d=D[id];
+    if(!d)return;
+    if(cur)document.getElementById(cur)?.classList.remove('sel');
+    cur=id;
+    this.classList.add('sel');
+
+    let citiesHTML='';
+    if(d.cities&&d.cities.length){
+      citiesHTML=`<div class="cities-label">City &amp; county breakdown</div>`;
+      citiesHTML+=d.cities.map(c=>`
+        <div class="city-row">
+          <div>
+            <div class="city-name">${c.name}</div>
+            <div class="city-detail"><b>License:</b> ${c.lic}</div>
+            <div class="city-detail"><b>Night limit:</b> ${c.nights}</div>
+            <div class="city-detail" style="margin-top:3px;">${c.note}</div>
+          </div>
+          <span class="city-badge b-${c.s}">${LABELS[c.s]||c.s}</span>
+        </div>`).join('');
+    }
+
+    document.getElementById('empty').style.display='none';
+    document.getElementById('result').style.display='block';
+    document.getElementById('result').innerHTML=`
+      <div id="sname">${NAMES[id]||id}</div>
+      <span class="sbadge b-${d.s}">${LABELS[d.s]||d.s}</span>
+      <div class="snote">${d.note}</div>
+      <div class="stax"><div class="il">State tax rate</div><div class="iv">${d.tax}</div></div>
+      ${citiesHTML}
+    `;
+    document.getElementById('ibody').scrollTop=0;
+  });
+});
+</script>
+</body>
+</html>
